@@ -19,6 +19,123 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-27 — A shadow ledger: what v5 would have traded with the gate off. A report, not a second experiment
+
+**Asked:** by Lee. "have not seen any trades for the last few days", then "a
+little hard to gather information to make trades without any data", then
+"Yes, build it" to a report that prices the gate-blocked signals with the
+real exit rules. New script and tests only. No bot touched or restarted, the
+registration not edited, nothing merged or pushed.
+
+**Why there are no trades.** The gate. SPY has closed below its 50-session
+average on every session since v5 started; today's log line: `SPY closed
+716.74 on 2026-11-25, -5.43% below its 50-session average 757.89: entries
+off`. All twelve bots are flat, so nothing sells either. v5 has 0 trades.
+
+**What was built.** `shadow_ledger.py`. It replays v5's rule with no gate
+over the same days and lists the trades beside the real ones.
+
+- The replay is `backtest_regime_gate.py`'s, the minute-by-minute one the
+  gate was tested with. Its numbers are checked against the sealed
+  registration on every run; if they differ it stops.
+- While the gate is shut, the entries are not guessed. They are the moments
+  each bot itself logged `Entry blocked`, at the price that bot was looking
+  at. Only the exits are replayed.
+- A ticker holding a position from before the start is not free until that
+  position really closed, plus six hours if it closed at a loss (LPL from
+  11-19 10:31 ET, QQQ from 11-20 15:30 ET).
+- It reads bars, ledgers, state files and logs. It writes nothing unless
+  `--csv` is given, and refuses any file name the dashboard or the reports
+  read as real trades.
+
+**Result, bars fetched 2026-11-27 13:54 ET, after the early close.** Eight
+sessions, gate shut on all eight.
+
+```
+  Real bots (gate on)      0 closed, 0 open
+  Replay with the gate     0 closed, 0 open   (should match the line above)
+  Replay with no gate      10 closed, 3 open
+
+  Closed, no gate: 4 of 10 won, -$16.63 at $100 a trade, profit factor 0.51.
+  The same after 0.10% slippage a side: -$18.60.
+  Open, no gate: 3, +$10.59 at the last bar. Not closed, so not a result.
+
+    ticker  entered       at        left          at        result   $        gate   entry from  exit
+    SLV     11-17 09:33      43.04  11-18 09:35      40.85   -5.09%   -$5.09  shut   bot log     Stop Loss Triggered
+    META    11-17 12:05     619.35  11-20 09:30     579.34   -6.46%   -$6.46  shut   bot log     Stop Loss Triggered
+    JNJ     11-17 14:27     278.97  11-19 10:49     264.96   -5.02%   -$5.02  shut   bot log     Stop Loss Triggered
+    SPY     11-18 09:30     734.27  11-20 14:22     697.06   -5.07%   -$5.07  shut   bot log     Stop Loss Triggered
+    PG      11-19 10:18     168.03  11-24 11:00     172.57   +2.70%   +$2.70  shut   bot log     RSI fell back through 65
+    XLP     11-19 13:34      90.14  11-25 13:06      92.58   +2.70%   +$2.70  shut   bot log     RSI fell back through 65
+    JNJ     11-20 09:30     269.94  11-24 13:08     276.07   +2.27%   +$2.27  shut   bot log     RSI fell back through 65
+    TSLA    11-20 09:30     370.81  11-20 12:04     352.11   -5.04%   -$5.04  shut   bot log     Stop Loss Triggered
+    LPL     11-23 09:30       2.47  11-25 09:31       2.29   -7.29%   -$7.29  shut   bot log     Stop Loss Triggered
+    SLV     11-25 12:19      35.91  11-27 09:30      39.38   +9.66%   +$9.66  shut   bot log     Take Profit Triggered
+
+    XLU     11-18 09:37      43.49  11-27 12:59      43.72   +0.53%   +$0.53  shut   bot log     (open)
+    SPY     11-25 11:00     699.56  11-27 12:59     728.86   +4.19%   +$4.19  shut   bot log     (open)
+    QQQ     11-25 12:01     614.71  11-27 12:59     650.80   +5.87%   +$5.87  shut   bot log     (open)
+```
+
+Six stops in the first week, as the market fell 9% under its average; then
+the rebound from 11-25 paid. Closed and open together are about -$6. So far
+the gate has kept v5 out of a small net loss and out of every one of these
+thirteen trades, good and bad.
+
+**How close the replay is to the bots, measured.**
+
+- The twelve bot logs hold 697 blocked-entry lines since the start. All 13
+  entries above are taken from them.
+- Price: the bots recorded 617 prices since the start (the signal logs). The
+  replay has the same price, within 0.005%, for 616; the largest gap is
+  0.835%. That only held once the replay was lined up with what a bot has
+  actually seen at a tick, which is the last one-minute bar that has
+  finished, not the one in progress. Lined up the other way, 78 of 617
+  matched and the typical gap was 0.050%.
+- Run a second time with the replay finding every entry itself, no logs:
+  10 closed, 3 open, -$15.25 closed. It puts an entry within five minutes of
+  11 of the 13. The two it places elsewhere are META (it finds 11-19, the
+  bot logged 11-17) and JNJ on 11-17 (25 minutes earlier, on an RSI of 35.08
+  the bot never saw).
+
+**A figure given to Lee earlier today was wrong and is replaced by this.**
+Before building this, the blocked signals were counted from the signal logs:
+12 signals, about 9 trades, about -$9, four stops. The signal log keeps one
+row per hourly candle, written on its first minute; most blocked entries
+come later in the candle. It missed META and PG altogether and JNJ's first
+signal. The bots' text logs are the full record.
+
+**Tests.** `tests/test_shadow_ledger.py`, 43. Broken on purpose five ways
+(the one-minute lag, removing the replay's own entries, the cooldown after a
+loss, unknown gate blocking, gate-open entries) and the tests failed each
+time: 3, 3, 2, 1 and 1 of them. Full suite: `938 passed, 2 skipped`.
+
+**Limits.**
+
+- Thirteen trades on twelve correlated tickers is about four trades' worth
+  of evidence. It cannot say whether the gate helps. The backtest already
+  said the gate's whole edge is about the size of the slippage assumption.
+- Every exit is replayed, not observed. No bot was holding these positions,
+  so there is no log to check an exit against. The stops on META (-6.46%)
+  and LPL (-7.29%) are the first price after an overnight gap down. The five
+  real stops this month closed between -5.02% and -5.63%, so those two are
+  deeper than anything the real ledgers hold.
+- Prices are the unadjusted ones the bots saw. JNJ went ex-dividend on
+  2026-11-24, inside its second trade; on adjusted prices that trade read
+  +2.78% instead of +2.27%.
+- A fresh run fetches fresh bars. `--snapshot` keeps the bars a run was made
+  from; the figures above are from
+  `scratch/shadow_2026-11-27.pkl`, which is not in git.
+- This is not a reason to open the gate. v5 is judged on its own ledger at
+  its stop, and changing the gate before then voids the registration.
+
+**Not done.** Not on the dashboard. Not merged into `lab1-container-ci`: the
+commit is on `claude/amazing-bell-1b86ef`, so the main folder does not have
+the script yet. Run from there once merged:
+`.venv/bin/python shadow_ledger.py`.
+
+---
+
 ## 2026-11-24 — Stock bots restarted onto the New York time fix, before the bell
 
 **Asked:** by Lee. "to get the time change fix, lets restart the bots". Taken
