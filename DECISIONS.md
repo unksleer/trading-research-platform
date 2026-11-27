@@ -19,6 +19,32 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-27 — Shadow ledger merged; run from the main folder
+
+**Asked:** by Lee. "Yes, merge" for the branch in the entry below. Nothing
+restarted, nothing pushed.
+
+**Merged.** The main folder was clean on `lab1-container-ci` at `a73fd03`.
+Fast-forwarded to `961553d`: 3 files, 1,226 lines added, none removed. One
+commit ahead of `origin/lab1-container-ci`, plus this entry.
+
+**Run from the main folder**, `.venv/bin/python shadow_ledger.py`, fresh
+bars, no options. Same figures as the entry below: gate shut on 8 of 8
+sessions; real bots 0 closed, 0 open; with no gate 10 closed (4 won,
+-$16.63) and 3 open (+$10.59); the replay has the bots' price for 616 of
+617 points. The market had shut at 13:00 ET for the half day, so the bars
+had not moved. The run left the folder clean: it writes nothing unless
+asked to.
+
+**Bots.** Not touched. Same restart counts before and after: the twelve
+simulated bots and the dashboard at 3, `spy-brokerpaper` at 2. No bot loads
+this file, so no restart is needed for it.
+
+**Not verified.** The suite was not run again in the main folder; the merge
+was a fast-forward of the files `938 passed, 2 skipped` was measured on.
+
+---
+
 ## 2026-11-27 — A shadow ledger: what v5 would have traded with the gate off. A report, not a second experiment
 
 **Asked:** by Lee. "have not seen any trades for the last few days", then "a
