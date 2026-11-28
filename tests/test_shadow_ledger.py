@@ -2005,6 +2005,9 @@ def test_a_ticker_with_no_bars_is_named_and_not_just_missing():
     out = sl.build(reg, {**minutes, "YY": (none, none.astype(float), none.astype(float))}, sessions, closes, {}, {})
     assert out["no_bars"] == ["YY"]
     assert "no bars in hand for YY" in sl.render(out)
+    early = sl.build(reg, {**minutes, "YY": (none, none.astype(float), none.astype(float))},
+                     sessions[:0], closes, {}, {})
+    assert early["no_bars"] == ["YY"], "no bars at all is said before the first session too"
     reg["symbols"] = ["ZZ"]                                      # bars but no session yet is not that
     assert "no bars in hand" not in sl.render(sl.build(reg, minutes, sessions[:0], closes, {}, {}))
 

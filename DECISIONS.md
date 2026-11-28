@@ -19,6 +19,45 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-28 — Shadow ledger: the two reruns the entry below was waiting on. Both clean; one test tightened
+
+**Asked:** nobody; the entry below said two reruns were still going and
+their results were not in it. This is them. Only the test file changed, by
+one check. Not merged, not pushed, no bot touched.
+
+**The reviewers' sweep, on the fixed file.** 1,044 moments on the real bars
+and logs: every 5 seconds around all 8 bells and all 8 closes, their edges,
+200 random, a weekend and the holiday. Each moment run as of then, against
+today's folder and against the folder cut back to then.
+- No run stopped. Today's folder and the folder as it was then gave the same
+  result 1,044 times of 1,044.
+- No entry or closed trade of any run is missing from, or priced differently
+  in, the final report. No run lacks an entry an earlier run had.
+- "Bot down" lines: 0 in 0 runs. The file before the fixes printed 812 in 93
+  runs over the same moments.
+- Entries from the replay's own guess: 0.
+- 93 runs differ from the file before the fixes, every one within 90 seconds
+  after a bell: 81 lose only the false "bot down" lines, and 12 also hold
+  back an entry until the bot's own log line is in (SPY 11-18, TSLA 11-20).
+- The copy swept differs from the committed file only in how a date too far
+  off to read is refused.
+
+**The earlier breakages, on the final file.** Of the 267 single-line
+breakages, 263 still apply (the other lines have changed). The tests caught
+242. Of the 21 left, 20 are the ones already judged to change nothing a run
+could tell apart. The other was a real gap opened by the last fixes: a
+ticker with no bars at all, on a run made before any session has opened,
+was no longer held by a test. One check added to an existing test closes
+it: 243 of 263 caught now. Breakages of the new lines: 28 of 28 caught.
+
+**Tests.** Shadow ledger 214, market hours 39, full suite 1121 passed, 2
+skipped. The report from the saved snapshot is byte for byte the same.
+
+**Not done.** No further review round. The limits listed in the entry below
+stand.
+
+---
+
 ## 2026-11-28 — Shadow ledger: tightened version merged, then six smaller fixes from a last attack. Same 13 trades
 
 **Asked:** by Lee. "Yes, merge" for the commit in the entry below. The rest
