@@ -36,7 +36,12 @@ def at(bot, monkeypatch, utc):
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):
-            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+            # As the real class: with no zone, this machine's wall clock, not UTC's.
+            return instant.astimezone(tz) if tz else instant.astimezone().replace(tzinfo=None)
+
+        @classmethod
+        def utcnow(cls):
+            return instant.replace(tzinfo=None)
 
     monkeypatch.setattr(bot, "datetime", Frozen)
 
@@ -89,8 +94,7 @@ def test_weekend_is_closed_at_midday(bot, monkeypatch, utc, new_york):
 
 
 def test_the_weekday_is_new_yorks_not_utcs(bot, monkeypatch):
-    """Saturday 01:00 UTC is still Friday evening in New York: closed by the
-    hour, not by the day. Monday 01:00 UTC is still Sunday there."""
+    """Monday 01:00 UTC is still Sunday evening in New York."""
     no_alpaca_clock(bot, monkeypatch)
     at(bot, monkeypatch, "2026-11-23 01:00:00")     # Sunday 20:00 EST
     assert bot._now_et().weekday() == 6
@@ -156,3 +160,52 @@ def test_minutes_until_open_at_the_weekend_points_at_monday(bot, monkeypatch, ut
 def test_minutes_until_open_across_a_clock_change(bot, monkeypatch, utc, new_york, minutes):
     at(bot, monkeypatch, utc)
     assert bot.minutes_until_open() == minutes, new_york
+
+
+# ── Fridays, closed weekdays and the hour the clocks change ─────────────────
+
+@pytest.mark.parametrize("utc, new_york, minutes", [
+    ("2026-11-20 13:30:00", "Friday 08:30 EST", 60),                    # Friday morning is a weekday morning
+    ("2026-11-26 14:30:00", "Thursday 09:30:00 EST, a holiday", 24 * 60),   # at the bell on a closed day
+    ("2026-11-26 17:00:00", "Thursday 12:00 EST, a holiday", 21 * 60 + 30),
+    ("2026-11-24 13:29:20", "08:29:20 EST", 60),                        # 60m40s is 60, not 61
+    ("2026-11-21 17:00:30", "Saturday 12:00:30 EST", 45 * 60 + 29),     # seconds count at the weekend too
+])
+def test_minutes_until_open_on_a_friday_morning_and_on_a_closed_weekday(bot, monkeypatch, utc, new_york, minutes):
+    at(bot, monkeypatch, utc)
+    assert bot.minutes_until_open() == minutes, new_york
+
+
+@pytest.mark.parametrize("utc, new_york, minutes", [
+    # Sunday 1 November 2026: 01:30 comes twice.
+    ("2026-11-01 05:30:00", "Sunday 01:30 EDT, the first 01:30", 33 * 60),
+    ("2026-11-01 06:30:00", "Sunday 01:30 EST, the second 01:30", 32 * 60),
+    # Sunday 14 March 2027: 02:00 to 03:00 does not exist.
+    ("2027-03-14 06:59:59", "Sunday 01:59:59 EST", 30 * 60 + 30),
+    ("2027-03-14 07:00:00", "Sunday 03:00:00 EDT", 30 * 60 + 30),
+])
+def test_minutes_until_open_inside_the_hour_the_clocks_change(bot, monkeypatch, utc, new_york, minutes):
+    no_alpaca_clock(bot, monkeypatch)
+    at(bot, monkeypatch, utc)
+    assert bot.minutes_until_open() == minutes, new_york
+    assert bot.is_market_open() is False
+
+
+@pytest.mark.parametrize("utc, new_york", [
+    ("2026-11-02 14:30:00", "Monday 09:30 EST, the first bell after the clocks go back"),
+    ("2027-03-15 13:30:00", "Monday 09:30 EDT, the first bell after they go forward"),
+])
+def test_the_first_bell_after_a_clock_change_is_at_0930_new_york(bot, monkeypatch, utc, new_york):
+    no_alpaca_clock(bot, monkeypatch)
+    at(bot, monkeypatch, utc)
+    assert bot.is_market_open() is True, new_york
+    at(bot, monkeypatch, utc.replace(":30:00", ":29:59"))
+    assert bot.is_market_open() is False, new_york
+
+
+def test_the_fallback_warns_that_it_is_guessing(bot, monkeypatch, caplog):
+    no_alpaca_clock(bot, monkeypatch)
+    at(bot, monkeypatch, "2026-11-24 15:00:00")
+    with caplog.at_level("WARNING"):
+        assert bot.is_market_open() is True
+    assert "clock unreachable" in caplog.text

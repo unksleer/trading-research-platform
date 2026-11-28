@@ -19,6 +19,74 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-27 — Shadow ledger tightened after four reviews. Same 13 trades; the check run now agrees exactly
+
+**Asked:** by Lee, to tighten up the code written this week. Only
+`shadow_ledger.py` and two test files changed. `stock_bot.py` is untouched,
+no bot was restarted, nothing was merged or pushed.
+
+**What was done.** Four reviews of the shadow ledger and the New York time
+change (bugs, how closely it copies the bots, simplicity, tests). Thirteen
+findings went to a second agent each, told to disprove them; all thirteen
+held and twelve fixes were merged (one was covered by another). Three more
+reviewers then read the merged file. They found nothing that changes a figure
+below, five smaller defects, which are fixed, and about 45 behaviours no test
+held, which now have tests.
+
+**The figures did not move.** From the snapshot of 2026-11-27, last bar
+12:59 ET: 10 closed, 4 won, -$16.63 at $100 a trade, profit factor 0.51,
+-$18.60 after slippage; 3 open at +$10.59. The same 13 trades as the entry
+two below. Identical output with the machine set to UTC and to Tokyo time.
+
+**A correction to the entry two below.** It gave the check run (the replay
+finding every entry itself) as -$15.25, with an entry near 11 of the 13. The
+replay's RSI was not quite the bots': they restart the average on the last
+380 hours of bars and the replay carried it on from the first bar on file.
+With that fixed the check run gives -$16.63 and 13 of 13.
+
+**What the report now checks for itself.**
+- RSI against what the bots logged: 35,034 of 35,094 ticks within 0.1. If a
+  bot's does not agree, no ledger is printed.
+- Each bot's startup banner against the sealed settings: 24 banners from 12
+  bots, all matching.
+- Prices against what the bots recorded: 616 of 617 the same, largest gap
+  0.835%.
+- A dividend inside a trade is flagged: JNJ, entered 11-20, is +2.27% as
+  booked and +2.78% adjusted for it.
+- It stops, printing nothing, if run from a folder that is not the bots', if
+  a log was written on another clock, if the market's closes do not reach
+  back far enough, or if a held position's entry time cannot be read.
+
+**Fixed after the last review** (none changes today's figures):
+- A run made in the first minute after the bell could drop the session that
+  had just opened. A snapshot stamped seconds before the bell could count a
+  session that had not. The fetch time now decides, not the newest bar.
+- On the morning a dividend takes effect, a bot's first look of the day is
+  on yesterday's price already adjusted. The replay now prices it the same
+  way (JNJ 11-24: 268.83, was 270.17). It decided nothing that day.
+- A ticker with no bars is named in a warning, not left out silently.
+- The RSI check allows a bot ten odd ticks, was two. On 29 past session
+  opens tried as a start, two would have refused a correct report after 13
+  of them and ten after 2. v5's own start was never refused.
+- The report now says a time at the opening bell can be the bot's first
+  look, seconds after the bell, on the last price before it.
+
+**Tests.** Shadow ledger 199 (was 43). Market hours 39 (was 27). Full suite
+1106 passed, 2 skipped.
+
+**Not done, and limits.**
+- After the last fixes the tests were not put through another round of
+  deliberate breakage. Two corners of the dividend fix have no test: a
+  second dividend later in the period, and a ticker with no bar for a whole
+  session beside one.
+- Found in `stock_bot.py` and left alone: after Friday's close the log says
+  the next open is about 17 hours away. It is Monday's. Wording only, the
+  sleep is capped at 30 minutes. Fixing it means a restart, which is Lee's
+  call.
+- The file is longer, 1,329 lines from 696. The reviews found gaps, not fat.
+- Still a replay on one-minute bars with no fills, and still only 10 closed
+  trades. Not a reason to change v5.
+
 ## 2026-11-27 — Shadow ledger merged; run from the main folder
 
 **Asked:** by Lee. "Yes, merge" for the branch in the entry below. Nothing
