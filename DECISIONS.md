@@ -19,6 +19,105 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-28 — Shadow ledger: tightened version merged, then six smaller fixes from a last attack. Same 13 trades
+
+**Asked:** by Lee. "Yes, merge" for the commit in the entry below. The rest
+is the checking that entry said was not done. After the merge only
+`shadow_ledger.py` and its test file changed. `stock_bot.py` is untouched,
+no bot was restarted, nothing was pushed. The follow-up is committed on the
+session branch and is **not merged**.
+
+**Merged first.** The main folder was clean on `lab1-container-ci` at
+`6c4bc2b`. Fast-forwarded to `cf68a5b` on 2026-11-28 at 09:16: 4 files,
+2,885 lines added, 179 removed. Three commits ahead of
+`origin/lab1-container-ci`. The report run there from the saved snapshot was
+byte for byte the same, and the two test files gave 238 passed. Restart
+counts unchanged: the twelve bots and the dashboard at 3, `spy-brokerpaper`
+at 2.
+
+**The breakage round the entry below said was not done.** 267 single-line
+breakages of the merged file. The tests caught 246. The other 21 change
+nothing a run could tell apart. Getting there took three new tests for the
+dividend-morning price (a second dividend later in the period, a dividend
+against rounding at a real share's price, a session with no bar beside one)
+and one test extended. Those close the two untested corners named below.
+
+**Three more agents were told to refute the last fixes**, on the real bars
+and logs. Each reproduced the report byte for byte; no figure moves. Of 18
+claims put to them 12 held and 6 did not hold as written. Nine distinct
+findings came out. Six are fixed, one comment is corrected, one got a test
+only, one is left as a stated limit.
+
+**Fixed** (none changes today's figures; each had a test that failed before
+and passes after):
+- A report run in the first minute after the bell said bots were down when
+  they had simply not ticked yet, and took the replay's own signal as an
+  entry there. On the real data that was 812 such lines over 93 first-minute
+  runs, and every one of those bots ticked within 60 seconds. With one
+  bot's first tick moved 27 seconds later, an entry was reported and then
+  taken back. Now the replay's own signal waits 90 seconds for the bot's
+  log. Rerun on 2026-11-18: at 09:30:20 no such line and no entry; at
+  09:30:40 SPY is there, from the bot's log.
+- A dividend of a cent or two on a cheap share was not seen at the open
+  (at LPL's $2.47, up to 0.8%). It is now, wherever the morning's own bars
+  show nothing else was adjusted. No real price changed: 0 values differ
+  across the twelve tickers over 39 weekdays. LPL has had no dividend.
+- A held position with no entry time at all, or a number, or a year out of
+  range, did not stop the report. It stops now, and before anything is
+  fetched.
+- A ticker whose only bars come after the last close was left out with no
+  warning. It is named now.
+- A fetch time that reads as earlier than the bars it came with (typed by
+  hand as a date or a number) was believed, and sessions were dropped. Now
+  the bars decide, as they do for a stamp that cannot be read.
+- With no entry made while the gate was shut, the report still called such
+  entries the bots' own. Wording fixed.
+
+**Corrections to the entry below.**
+- "It stops ... if a held position's entry time cannot be read" was true
+  only when a time was there and unreadable. It is true in full now.
+- "A ticker with no bars is named" missed the after-the-close case above.
+- "About 45 behaviours" got tests: that count cannot be tied to anything.
+  What can be counted is tests, 162 to 199 in that round.
+- "Nothing was merged" was true when written; see above.
+- The note in the code on the RSI allowance of ten overstated it and had a
+  date a day out. The 29 session opens run from 2026-10-19. A window an
+  hour out was still stopped after every one of them, but 8 minutes later
+  than at two at the median and 17 at worst, and one bot alone on a very
+  different window can pass its whole first session. All of that is inside
+  a bot's first 500 ticks, which v5's bots passed on 11-18 at 11:22 ET.
+
+**Tests.** Shadow ledger 214 (was 199). Market hours 39. Full suite 1121
+passed, 2 skipped. Both files also pass with the machine on UTC and on Tokyo
+time, and the report is byte for byte the same in all three. 26 breakages of
+the new lines: all 26 caught.
+
+**Found and left.**
+- On the morning a dividend takes effect, a run made before that day's first
+  bar is in still prices the first look unadjusted. JNJ, 11-24 09:30: the
+  open position marked at 270.17 (+0.08%) where the bot saw 268.83 (-0.41%),
+  50 cents on $100, right a minute later. Both fixes offered make a run on a
+  cut-back snapshot disagree with the run made at the time, and that
+  comparison is what the other checks lean on. Left as a limit.
+- A small dividend with a later adjustment already mixed into the bars can
+  still be missed at the open (made-up cases only).
+- A blocked-entry line stamped before the bell stops the report. The
+  earliest real one came 0.108 seconds after a bell. It would take the
+  machine's clock stepping back.
+- Whether a fetch can hand back a minute still forming could not be checked
+  without the network. The bots' own prices fit finished bars only.
+- The Friday next-open wording in `stock_bot.py` is still Lee's call.
+
+**Not done.**
+- No further review round on these fixes. They were checked by the tests,
+  the breakages and reruns of the reviewers' own scripts.
+- Two reruns were still going when this was written and their results are
+  not in this entry: the reviewers' sweep of 1,044 moments on the fixed
+  file, and the earlier 267 breakages against the final file.
+- The file is 1,364 lines, from 1,329.
+
+---
+
 ## 2026-11-27 — Shadow ledger tightened after four reviews. Same 13 trades; the check run now agrees exactly
 
 **Asked:** by Lee, to tighten up the code written this week. Only

@@ -1895,23 +1895,87 @@ def test_a_run_in_a_sessions_first_minute_puts_the_bots_first_ticks_in_that_sess
     assert entered[0]["entry_px"] == early["ZZ"][1][-1]
 
 
-def test_the_look_at_the_open_on_an_ex_dividend_morning_is_priced_as_the_bot_saw_it():
-    # No print before the bell, as for JNJ on 2026-11-24: the look at the open
-    # is on yesterday's last print, which the bot is handed already adjusted.
-    ts, adjusted, sessions = _minutes()
+def _no_print_before_the_bell():
+    """_minutes() with only the bars of the sessions themselves, so that each
+    look at the open is on the last print of the day before."""
+    ts, px, sessions = _minutes()
     regular = np.zeros(len(ts), dtype=bool)
     for _, opened, closed in sessions:
         regular |= (ts >= opened) & (ts < closed)
-    ts, adjusted = ts[regular], adjusted[regular]
+    return ts[regular], px[regular], sessions
+
+
+def _look(view, bell):
+    """Where in the view the look at the open of the session opening at `bell` is."""
+    return int(np.nonzero((view["t"] == bell) & (view["known"] == bell))[0][0])
+
+
+def test_the_look_at_the_open_on_an_ex_dividend_morning_is_priced_as_the_bot_saw_it():
+    # No print before the bell, as for JNJ on 2026-11-24: the look at the open
+    # is on yesterday's last print, which the bot is handed already adjusted.
+    ts, adjusted, sessions = _no_print_before_the_bell()
     paid = sessions[25][1]
     raw = np.where(ts < paid, adjusted * 1.03, adjusted)
     view = sl.bot_view((ts, adjusted, raw), sessions)
-    look = int(np.nonzero((view["t"] == paid) & (view["known"] == paid))[0][0])
+    look = _look(view, paid)
     yesterday = adjusted[np.searchsorted(ts, paid) - 1]
     assert view["adjusted"][look] == yesterday
     assert view["px"][look] == pytest.approx(yesterday), "not the unadjusted print, 3% higher"
     others = np.arange(len(view["t"])) != look
     assert np.array_equal(view["px"][others], backtest_view(ts, raw, sessions)["px"][others])
+
+
+def test_the_look_on_an_ex_dividend_morning_is_adjusted_for_that_dividend_and_not_a_later_one():
+    # Two dividends in the bars. On the morning of the first, a bot is handed
+    # yesterday's print with the first taken out and the second, weeks off,
+    # still in: priced as that session's own bars are.
+    ts, adjusted, sessions = _no_print_before_the_bell()
+    first, second = sessions[25][1], sessions[30][1]
+    raw = adjusted * np.where(ts < first, 1.03 * 1.02, np.where(ts < second, 1.02, 1.0))
+    view = sl.bot_view((ts, adjusted, raw), sessions)
+    for bell, still_to_come in ((first, 1.02), (second, 1.0)):
+        yesterday = adjusted[np.searchsorted(ts, bell) - 1]
+        assert view["px"][_look(view, bell)] == pytest.approx(yesterday * still_to_come, rel=1e-12)
+    others = np.ones(len(view["t"]), dtype=bool)
+    others[[_look(view, first), _look(view, second)]] = False
+    assert np.array_equal(view["px"][others], backtest_view(ts, raw, sessions)["px"][others])
+
+
+def test_a_dividend_at_the_open_is_told_from_rounding_at_the_price_of_a_real_share():
+    # About $270 a share, every price to the cent as the tape has it, and a
+    # dividend of half a percent: JNJ's on 2026-11-24.
+    ts, walk, sessions = _no_print_before_the_bell()
+    paid = sessions[25][1]
+    raw = np.round(walk * 2.7, 2)
+    adjusted = np.where(ts < paid, np.round(raw * 0.99504, 2), raw)
+    view = sl.bot_view((ts, adjusted, raw), sessions)
+    on_raw = backtest_view(ts, raw, sessions)
+    look = _look(view, paid)
+    # Small as it is, the dividend is seen.
+    assert view["px"][look] == adjusted[np.searchsorted(ts, paid) - 1] != on_raw["px"][look]
+    # On the 25 mornings before it the two sets of prices differ by the
+    # dividend and a cent's rounding. The rounding is not a dividend.
+    others = np.arange(len(view["t"])) != look
+    assert np.array_equal(view["px"][others], on_raw["px"][others])
+
+
+def test_a_look_at_a_session_with_no_bar_is_not_adjusted_for_tomorrows_dividend():
+    # Nothing prints on one day, before the bell or after it. The dividend
+    # takes effect the next morning, and that morning has a print before the
+    # bell. On the quiet day a bot looked at the day before's last print, and
+    # nothing had been taken out of it yet.
+    ts, adjusted, sessions = _minutes()
+    quiet, after = sessions[25], sessions[26]
+    keep = (ts < quiet[1] - HOUR) | (ts >= quiet[2])
+    ts, adjusted = ts[keep], adjusted[keep]
+    paid = after[1] - HOUR                                       # that morning's prints are after it too
+    raw = np.where(ts < paid, adjusted * 1.03, adjusted)
+    view = sl.bot_view((ts, adjusted, raw), sessions)
+    on_raw = backtest_view(ts, raw, sessions)
+    look = _look(view, quiet[1])
+    assert view["sess"][look + 1] != view["sess"][look], "the quiet session must hold its look and nothing else"
+    assert view["px"][look] == raw[np.searchsorted(ts, quiet[1]) - 1]
+    assert np.array_equal(view["px"], on_raw["px"])
 
 
 def test_a_position_whose_entry_time_cannot_be_read_stops_the_report(tmp_path):
@@ -2280,14 +2344,18 @@ def test_a_ticker_with_no_bars_does_not_stop_the_tickers_after_it():
     alone = sl.build(reg, minutes, sessions, closes, {}, {})
     assert len(alone["no_gate"]) >= 2, "the made-up bars must trade, or this proves nothing"
     none = np.array([], dtype=np.int64)
-    reg["symbols"] = ["WW", "XX", "YY", "ZZ"]                    # WW was never fetched
+    reg["symbols"] = ["WW", "XX", "YY", "VV", "ZZ"]              # WW was never fetched
     minutes.update({"XX": (none, none.astype(float), none.astype(float)), "YY": None})
+    # VV has a bar, but none a bot could have looked at: its one print came
+    # after the last close. Nothing to replay, and the report names it too.
+    minutes["VV"] = (np.array([sessions[-1][2] + HOUR], dtype=np.int64), np.array([100.0]))
     out = sl.build(reg, minutes, sessions, closes, {}, {})
     key = lambda x: (x["ticker"], x["entry_t"], x.get("exit_t"))   # noqa: E731
     for name in ("no_gate", "no_gate_open", "own", "own_open"):
         assert [key(x) for x in out[name]] == [key(x) for x in alone[name]]
     assert out["last_bar"] == alone["last_bar"]
-    assert out["no_bars"] == ["WW", "XX", "YY"] and alone["no_bars"] == []
+    assert out["no_bars"] == ["WW", "XX", "YY", "VV"] and alone["no_bars"] == []
+    assert "no bars in hand for WW, XX, YY, VV that a bot could have looked at" in sl.render(out)
 
 
 def test_a_session_is_not_replayed_while_the_last_bar_before_its_bell_is_still_forming():
@@ -2363,3 +2431,139 @@ def test_a_recorded_price_a_hundredth_of_a_percent_out_is_not_the_same_price():
     result["price_gaps"] = [0.0, 0.004, -0.01, 0.2]
     assert ("the bots recorded 4 prices since the start. The replay has the same "
             "price (within 0.005%) for 2 of them; the largest gap is 0.200%.") in sl.render(result)
+
+
+# ── found by the attack on the last fixes ───────────────────────────────────
+
+def test_the_replays_own_signal_waits_for_a_bot_that_has_not_ticked_yet(tmp_path):
+    # Ten seconds after the fourth bell. The morning's two prints fell a tenth
+    # and came half of it back, so the replay's own RSI says buy at the look
+    # at the open. The bot has not ticked today: its first tick comes up to a
+    # minute after the bell, and while the gate is shut it is the bot's word
+    # that makes an entry.
+    reg, minutes, sessions, closes = _world(market_last=90.0)
+    early, listed = _before_the_bell(minutes, sessions, 3)
+    ts, px = early["ZZ"]
+    bell = sessions[3][1]
+    px[ts == bell - 45 * MIN] *= 0.90
+    px[ts == bell - 20 * MIN] *= 0.95
+    view = sl.bot_view(early["ZZ"], listed)
+    assert view["t"][-1] == bell and sl.own_entries(view)[-1], "the replay must want in, or this proves nothing"
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    _bot_log(logs / "stock_zz.log", sessions[:3])                # running and flat to yesterday's close
+    for seconds in (10, sl.COVER_SEC - 1):
+        out = sl.build(reg, early, listed, closes, {}, {}, log_dir=str(logs), until=bell + seconds * sl.NS_SEC)
+        assert out["sessions"][-1][0] == sessions[3][0]
+        assert out["no_gate"] + out["no_gate_open"] == [], "an entry the bot may yet refuse"
+        assert out["uncovered"] == [], "a bot that has not ticked yet is not a bot that is down"
+    # Still no tick once a tick could no longer answer for the look: now the
+    # bot is down, and the replay's own signal is all there is.
+    out = sl.build(reg, early, listed, closes, {}, {}, log_dir=str(logs), until=bell + sl.COVER_SEC * sl.NS_SEC)
+    entered, = out["no_gate"] + out["no_gate_open"]
+    assert entered["entry_t"] == bell and not entered["from_log"]
+    assert [u[:2] for u in out["uncovered"]] == [("ZZ", 1)]
+
+
+def test_a_fetch_time_from_before_the_bars_end_is_not_believed(tmp_path, capsys):
+    # A stamp written as a bare number reads as a moment in 1970, and one
+    # written as a date reads as that day's midnight. Both are before bars
+    # the snapshot itself holds, so neither is when those bars were fetched:
+    # the report goes by the bars, as it does for a stamp it cannot read.
+    reg, minutes, sessions, closes = _world(market_last=90.0)
+    ts, px = minutes["ZZ"]
+    quiet = ts < sessions[-2][2]
+    minutes["YY"] = (ts[quiet], px[quiet])                       # one ticker with no bar that late does not vouch for it
+    (tmp_path / "reg.json").write_text(json.dumps(reg))
+    argv = ["--registration", str(tmp_path / "reg.json"), "--snapshot", str(tmp_path / "snap.pkl"),
+            "--root", str(bots_folder(tmp_path))]
+    printed = []
+    for stamp in ("made up", 1795805677.46, sessions[-1][0]):
+        (tmp_path / "snap.pkl").write_bytes(pickle.dumps(
+            {"minutes": minutes, "sessions": sessions, "market_closes": closes, "fetched": stamp}))
+        sl.main(argv)
+        printed.append(capsys.readouterr().out.split("Bars fetched")[0])
+    assert f"Sessions: {len(sessions)}." in printed[0]
+    assert printed[1] == printed[0], "a number is not a fetch time"
+    assert printed[2] == printed[0], "midnight before the last session is not when its bars were fetched"
+
+
+def test_a_dividend_of_a_cent_or_two_on_a_cheap_share_is_seen_at_the_open():
+    # About $2.47 a share, LPL's price, where two cents is 0.8% and still no
+    # more than a cent's rounding each way. But the morning's own bars are the
+    # same both ways, so nothing was rounded: the bot was handed yesterday's
+    # print with the dividend out of it.
+    ts, walk, sessions = _no_print_before_the_bell()
+    raw = np.round(walk * 0.0204, 2)
+    paid = sessions[25][1]
+    yesterday = np.searchsorted(ts, paid) - 1
+    for cents in (0.01, 0.02):
+        adjusted = np.where(ts < paid, np.round(raw - cents, 2), raw)
+        view = sl.bot_view((ts, adjusted, raw), sessions)
+        look = _look(view, paid)
+        assert view["px"][look] == adjusted[yesterday] == pytest.approx(raw[yesterday] - cents)
+        # Every other morning the two sets of prices differ by the same cents
+        # on both sides of the bell, or by nothing: no look is touched.
+        others = np.arange(len(view["t"])) != look
+        assert np.array_equal(view["px"][others], backtest_view(ts, raw, sessions)["px"][others])
+
+
+def test_a_five_cent_dividend_is_seen_at_the_open_with_a_later_one_still_in_the_bars():
+    # About $270 a share, prices to the cent. Five cents is under 0.02% of
+    # that, two and a half times what a cent's rounding each way can do, and
+    # a 1% dividend weeks later is mixed into every price before it.
+    ts, walk, sessions = _no_print_before_the_bell()
+    raw = np.round(walk * 2.7, 2)
+    small, later = sessions[25][1], sessions[32][1]
+    handed = np.where(ts < small, raw - 0.05, raw)               # as fetched before the later one
+    adjusted = np.where(ts < later, np.round(handed * 0.99, 2), raw)
+    view = sl.bot_view((ts, adjusted, raw), sessions)
+    look = _look(view, small)
+    yesterday = np.searchsorted(ts, small) - 1
+    assert view["px"][look] == pytest.approx(handed[yesterday], abs=0.015)
+    assert raw[yesterday] - view["px"][look] > 0.03, "repriced, not left at the unadjusted print"
+
+
+@pytest.mark.parametrize("state", [
+    {"position": "LONG"},                                        # no entry time at all
+    {"position": "LONG", "entry_time": None},
+    {"position": "LONG", "entry_time": ""},
+    {"position": "LONG", "entry_time": 1795012800},              # seconds: pandas would read 1970
+    {"position": "LONG", "entry_time": "0001-01-01T00:00:00+00:00"},
+])
+def test_a_held_position_with_no_entry_time_or_one_that_is_not_a_time_stops_the_report(tmp_path, state):
+    (tmp_path / "state_stock_zz_paper.json").write_text(json.dumps(state))
+    with pytest.raises(SystemExit) as stop:
+        sl.real_open(str(tmp_path))
+    assert "state_stock_zz_paper.json" in str(stop.value) and "nothing was run" in str(stop.value)
+
+
+def test_a_state_file_that_is_not_a_state_is_passed_over_and_a_flat_bot_needs_no_entry_time(tmp_path):
+    (tmp_path / "state_stock_xx_paper.json").write_text("[]")
+    (tmp_path / "state_stock_yy_paper.json").write_text(json.dumps({"position": "NONE", "entry_time": None}))
+    (tmp_path / "state_stock_zz_paper.json").write_text(
+        json.dumps({"position": "LONG", "entry_time": "2026-11-20"}))   # a date alone is read: midnight UTC
+    assert sl.real_open(str(tmp_path)) == {"ZZ": "2026-11-20"}
+
+
+def test_main_stops_on_an_entry_time_it_cannot_read_before_it_fetches_anything(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(sl, "fetch", lambda reg: pytest.fail("fetched before refusing the state file"))
+    (tmp_path / "state_stock_slv_paper.json").write_text(
+        json.dumps({"position": "LONG", "entry_time": "yesterday-ish"}))
+    with pytest.raises(SystemExit) as stop:
+        sl.main(["--root", str(tmp_path), "--snapshot", str(tmp_path / "none.pkl")])
+    assert "entry time cannot be read" in str(stop.value) and "nothing was run" in str(stop.value)
+    assert "Shadow ledger:" not in capsys.readouterr().out
+    assert [p.name for p in tmp_path.iterdir()] == ["state_stock_slv_paper.json"]
+
+
+def test_with_no_entry_while_the_gate_was_shut_none_is_called_the_bots_own():
+    reg, minutes, sessions, closes = _world(market_last=110.0)
+    closes += [(date.fromisoformat(s[0]), 110.0) for s in sessions]
+    out = sl.build(reg, minutes, sessions, closes, {}, {})       # gate open throughout, no log read
+    entries = out["no_gate"] + out["no_gate_open"]
+    assert entries and not any(x["gate_blocked"] for x in entries)
+    text = sl.render(out)
+    assert "No bot logs were read" in text
+    assert "are the bots' own logged signals" not in text
+    assert "No entry above was made while the gate was shut" in text

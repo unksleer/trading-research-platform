@@ -119,9 +119,13 @@ RSI_TOLERANCE = 0.1         # the bots log their RSI to one decimal place
 RSI_MUST_AGREE = 0.98
 # Ticks a bot may miss by whatever the share (see rsi_mismatches). The 2% rule
 # takes over at 500 ticks, a session and a third. Under that the honest misses
-# come in runs: of 29 session opens from 2026-10-20 tried as a start, an
+# come in runs: of 29 session opens from 2026-10-19 tried as a start, an
 # allowance of 2 would have refused a correct report after 13 of them and 10
-# after 2, and a window an hour out was caught at 10 wherever it was at 2.
+# after 2. The price is paid inside those 500 ticks: every bot on a window an
+# hour out was still stopped after each of the 29 starts, but minutes later
+# than at 2 (8 at the median, 17 at worst), and one bot alone on another
+# window can pass for its whole first session (META on 720 hours from v5's
+# start: stopped at 2 from 09:48 that day, at 10 not until 09:37 the next).
 RSI_MAY_MISS = 10
 
 # Names the bots, the dashboard, the observer and the reports read as real
@@ -177,12 +181,16 @@ def to_ns(stamp):
     An ISO time as UTC nanoseconds. A time with no zone is taken as UTC. A
     blank or missing time is an error like any other that cannot be read:
     pandas would otherwise hand back its "no time", the earliest moment there is.
+    So is a year too far off to count in nanoseconds.
     """
     ts = pd.Timestamp(stamp)
     if ts is pd.NaT:
         raise ValueError(f"not a time: {stamp!r}")
     ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
-    return int(ts.value)
+    try:
+        return int(ts.value)
+    except OverflowError:
+        raise ValueError(f"not a time: {stamp!r}") from None
 
 
 def start_ns(reg):
@@ -243,8 +251,9 @@ def real_trades(root=HERE):
 def real_open(root=HERE):
     """
     {ticker: entry time} for positions the simulated bots hold now. Stops
-    if one of them has an entry time that cannot be read: when that ticker
-    was free to enter would be a guess.
+    if one of them has no entry time or one that cannot be read: when that
+    ticker was free to enter would be a guess. A bot writes the time as
+    text; a number would be read as a moment in 1970.
     """
     out = {}
     for path in sorted(glob.glob(os.path.join(root, "state_stock_*_paper.json"))):
@@ -253,16 +262,19 @@ def real_open(root=HERE):
                 state = json.load(handle)
         except (OSError, ValueError):
             continue
-        if state.get("position") == "LONG" and state.get("entry_time"):
+        if isinstance(state, dict) and state.get("position") == "LONG":
             ticker = os.path.basename(path)[len("state_stock_"):-len("_paper.json")].upper()
+            entered = state.get("entry_time")
             try:
-                to_ns(state["entry_time"])
+                if not isinstance(entered, str):
+                    raise TypeError("not text")
+                to_ns(entered)
             except (TypeError, ValueError):
                 raise SystemExit(
                     f"  {os.path.basename(path)} holds a position whose entry time cannot be read "
-                    f"({state['entry_time']!r}), so there is no telling when {ticker} was free; "
+                    f"({entered!r}), so there is no telling when {ticker} was free; "
                     f"nothing was run.")
-            out[ticker] = state["entry_time"]
+            out[ticker] = entered
     return out
 
 
@@ -779,6 +791,13 @@ def bot_view(series, sessions):
         was = view["adjusted"][look] / view["px"][look]
         now = view["adjusted"][look + 1] / view["px"][look + 1]
         moved = np.abs(was - now) > 0.01 * (1.0 / view["px"][look] + 1.0 / view["px"][look + 1])
+        # A price that is not adjusted comes back untouched, to the last
+        # digit. So where every bar of the session is the same both ways,
+        # nothing later is mixed in and nothing was rounded: there any
+        # difference at the look is an adjustment, however few cents.
+        bar = view["known"] != view["t"]
+        differ = np.bincount(view["sess"][bar], (view["adjusted"] != view["px"])[bar], len(sessions))
+        moved |= differ[view["sess"][look]] == 0
         view["px"][look[moved]] = view["adjusted"][look[moved]] / now[moved]
     view["rsi"], view["prev"] = window_rsi(ts, adjusted, view)
     last = (int(view["t"][-1]), float(view["px"][-1]), float(priced[-1]))
@@ -810,7 +829,9 @@ def build(reg, minutes, sessions, market_closes, ledgers, opens, log_dir=None, u
     would be taken for a look at the snapshot's last bar. A session that had
     not opened by then is left out too. Not given, it is two minutes after
     the last bar in hand began: one for the bar to finish, one in which a
-    bot's tick can still be looking at it.
+    bot's tick can still be looking at it. While the gate is shut the
+    replay's own signal is not used on what came into view in the last
+    COVER_SEC before `until`: the bot's log may yet answer for it.
     """
     start = start_ns(reg)
     days = int(reg["config"]["trend_gate"]["days"])
@@ -861,6 +882,8 @@ def build(reg, minutes, sessions, market_closes, ledgers, opens, log_dir=None, u
             continue
         view = bot_view(series, sessions)
         if len(view["t"]) == 0:
+            if sessions:                         # bars, but none until after the last close
+                result["no_bars"].append(ticker)
             continue
         block = gate[view["sess"]]
         result["last_bar"] = max(result["last_bar"], view["last"][0])
@@ -903,6 +926,12 @@ def build(reg, minutes, sessions, market_closes, ledgers, opens, log_dir=None, u
             said = log["blocked"]
             logged = logged_entries(view, said if free is None else said[said >= free])
             covered = covered_by_log(view, log["flat"], log["held"])
+            # What came into view in the last COVER_SEC before the logs end
+            # may simply not have been ticked on yet: a bot's first tick of
+            # the day comes up to a minute after the bell. Its log is still
+            # to answer for those moments, so the replay's own signal waits
+            # for the next run instead of making an entry the bot may refuse.
+            covered |= view["known"] > until - COVER_SEC * NS_SEC
             entries = logged | (own & ~(block & covered))
         else:
             logged = covered = np.zeros(len(own), dtype=bool)
@@ -1012,8 +1041,8 @@ def render(result, name="stocks v5"):
         say(f"  Rows of the bots' ledgers with a time that could not be read: {result['unread_rows']}. "
             "They are not counted below and hold no ticker.")
     if result["no_bars"]:
-        say(f"  WARNING: no bars in hand for {', '.join(result['no_bars'])}: "
-            "left out of every replay figure below.")
+        say(f"  WARNING: no bars in hand for {', '.join(result['no_bars'])} that a bot could have "
+            "looked at: left out of every replay figure below.")
     if result["settings_wrong"]:
         say("  WARNING: a bot's startup banner does not show the sealed settings, so what follows "
             "is not a replay of what that bot was running:")
@@ -1109,9 +1138,11 @@ def render(result, name="stocks v5"):
     if guessed:
         say(f"    {guessed} of the {len(shut)} entries while the gate was shut are the replay's own signal, "
             f"not a bot's logged one; every exit is the replay's.")
-    else:
+    elif shut:
         say("    Entries while the gate was shut are the bots' own logged signals; "
             "every exit is the replay's.")
+    else:
+        say("    No entry above was made while the gate was shut; every exit is the replay's.")
     say("    Times are the one-minute bar a decision was made on; the bot's own tick is "
         "about a minute later. A time at the opening bell can instead be the bot's first look "
         "of the day, made seconds after the bell on the last price before it.")
@@ -1279,6 +1310,7 @@ def main(argv=None):
             f"  No state_stock_*_paper.json for any of the {len(reg['symbols'])} tickers in {args.root}: "
             f"that is not the folder the bots run in; nothing was run.\n"
             f"    Pass the bots' folder with --root.")
+    real_open(args.root)    # stops here, before anything is fetched, on an entry time it cannot read
 
     if args.snapshot and os.path.exists(args.snapshot):
         with open(args.snapshot, "rb") as handle:
@@ -1304,6 +1336,9 @@ def main(argv=None):
         fetched = to_ns(got["fetched"]) if got.get("fetched") else None
     except (TypeError, ValueError):
         fetched = None      # no time to go by: build stops at the last bar
+    if fetched is not None and any(s is not None and len(s[0]) and s[0][-1] > fetched
+                                   for s in got["minutes"].values()):
+        fetched = None      # a bar in hand began after it: not when these bars were fetched
     result = build(reg, got["minutes"], got["sessions"], got["market_closes"],
                    real_trades(args.root), real_open(args.root),
                    log_dir=os.path.join(args.root, "logs"), until=fetched)
