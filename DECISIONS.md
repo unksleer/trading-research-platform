@@ -19,6 +19,23 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-30 — The entry below merged and pushed
+
+**Asked:** by Lee. "Yes, merge and push", for the entry below, which ends by
+saying it is on the session branch only. That was so when it was written, at
+13:30 ET. It no longer is.
+
+**Done.** The main folder was clean on `lab1-container-ci` at `a151d7a`,
+level with origin. It was fast-forwarded to this entry and pushed in one go:
+two commits, this file only (the entry below is 87 lines). The outgoing
+lines were scanned before the push in the same way as this morning's.
+
+**Bots.** Not touched. No bot loads this file. Restart counts as the entry
+below left them: the twelve simulated bots at 4, `spy-brokerpaper` and the
+dashboard at 3.
+
+---
+
 ## 2026-11-30 — Pushed, then all thirteen bots restarted mid-session. Nothing new loaded; no trades is the gate, not a fault
 
 **Asked:** by Lee. "Yes, push", then "restart to accept the fix, there are
