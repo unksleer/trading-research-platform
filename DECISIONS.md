@@ -19,6 +19,93 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-30 — Pushed, then all thirteen bots restarted mid-session. Nothing new loaded; no trades is the gate, not a fault
+
+**Asked:** by Lee. "Yes, push", then "restart to accept the fix, there are
+absolutely not trades going on". "The bots" taken as on 2026-11-24: the
+twelve simulated bots and the rehearsal bot `spy-brokerpaper`. The dashboard
+was not restarted. No setting changed.
+
+**Pushed.** Six commits, `a73fd03..a151d7a`, to `origin/lab1-container-ci`.
+The 4,378 added lines were scanned first: no key shapes, no value assigned to
+a secret-looking name, no home path, user name or mail address. The only hits
+were the names `ALPACA_API_KEY / ALPACA_SECRET_KEY` in an error message and
+two mentions of `.env`. After the push both sides are at `a151d7a`, 0 ahead
+and 0 behind. `main` was not touched.
+
+**No fix was waiting.** All twelve had been running since 2026-11-24
+09:22:50 to 09:22:55 ET, four minutes after the last change to
+`stock_bot.py` (`1c0b25b`, 09:18). Between that commit and the folder today
+(`a151d7a`) the diff over `stock_bot.py`, `broker_paper_bot.py`, `utils/`,
+`backtest_regime_gate.py` and `dashboard.py` is empty. `.env` was last
+modified 2026-10-14 (its time, not its contents). So the New York time fix
+was already running, and this restart loaded the same code and the same
+settings. Today's six commits are `shadow_ledger.py`, its tests and this
+file; no pm2 process loads any of them.
+
+**Why there are no trades.** Not a fault. Before the restart each of the
+twelve had run 233 or 234 market checks today, the last within a minute,
+with 0 errors today. Two things keep them flat:
+
+- The gate, which is v5's own rule: `SPY closed 728.86 on 2026-11-27, -3.75%
+  below its 50-session average 757.26: entries off`. It has been shut on
+  every session since v5 began (9 of 9). SPY has to close above that
+  average, about 3.9% above Friday's close; it was 734.41 at 13:00 today.
+- Today, nothing to block either: "Entry blocked" lines today, 0 in all
+  twelve logs. No ticker's rule has asked to buy today, gate or no gate.
+
+**Restarted**, mid-session.
+
+- Before: `restart_bots.py --check`: `All bots match their names.` All
+  twelve state files `position=NONE`, and none holds a cooldown field.
+- The twelve, 13:25:29 to 13:25:36 ET, with `restart_bots.py --stocks` under
+  a clean environment (HOME, USER, LANG and PATH only). Twelve ticks, then
+  `Verified: every bot matches its name.` Restart count 3 to 4.
+- `spy-brokerpaper`, 13:25:44 ET, with a plain `pm2 restart`, no
+  `--update-env`, same clean environment. Restart count 2 to 3,
+  `--stop-exit-codes 78` kept. Log: `Reconciled with the broker at
+  https://paper-api.alpaca.markets: 0 SPY held, state file agrees, no open
+  orders.`
+
+**After, checked from the logs, not from pm2.** Read from the first line
+stamped at or after 13:25:29 in each log. All thirteen: the banner, the
+trend-gate line, the watchdog line and three market checks by 13:27:47; 0
+errors or tracebacks. One warning, the rehearsal bot's usual `ORDERS ARE
+SENT in this mode (BROKERPAPER)`. `spy-bot` checked at 13:25:02 and next at
+13:25:35, so no minute was missed. The twelve state files are the same to
+the byte. The gate line is the same in all thirteen.
+
+A first count said 60 errors each for SPY and LPL. It was wrong: it had
+matched undated traceback lines from anywhere in the file. The last dated
+ERROR line in both logs is from 2026-11-05.
+
+**The shadow ledger, run after the restart** from the main folder, bars
+fetched 13:28:15 ET. Exit 0, no warning, no "bot down" line; 36 startup
+banners from 12 of the 12 bots. Real bots 0 closed, 0 open. With no gate:
+
+```
+  Closed, no gate: 6 of 12 won, -$4.88 at $100 a trade, profit factor 0.86.
+  The same after 0.10% slippage a side: -$7.27.
+  Open, no gate: 1, +$0.03 at the last bar. Not closed, so not a result.
+```
+
+Two of this morning's three open positions closed in the replay today, both
+on RSI falling back through 65: QQQ at 11:00 (+6.77%) and SPY at 13:00
+(+4.98%). XLU is the one still open. RSI: 37,868 of 37,934 ticks within 0.1.
+Price: 677 of 678. The run left the folder clean.
+
+**Not verified.**
+
+- Three market checks each is all that has been seen since the restart.
+- One run of the report after a mid-session restart, not a test of one.
+- The `CLAUDE_*` variables the entry of 2026-11-24 found in the simulated
+  bots' environments were not counted again.
+
+**Where this entry is.** Committed on the session branch only. It is not in
+the main folder and not pushed.
+
+---
+
 ## 2026-11-30 — Shadow ledger follow-up merged; run live from the main folder
 
 **Asked:** by Lee. "Yes, merge" for the two commits in the two entries
