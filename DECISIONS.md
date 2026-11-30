@@ -19,6 +19,123 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-30 — Order rehearsal started with the gate off: six bots at $16 on Alpaca's paper account
+
+**Asked:** by Lee. Told that the bots sit out because v5's gate is shut, that
+v5's paper verdict is not on the list of things to do before stage one, and
+that the one item stuck behind the gate is the rehearsal, which had never
+sent an order, Lee was asked "Run the order rehearsal with the gate off on
+Alpaca's paper account?" and answered "Yes, set it up". No money. v5 and the
+twelve registered bots are not part of it and were not touched.
+
+**What is running.** Six `broker_paper_bot.py` processes, the six stocks of
+the live plan at stage 1's trade size:
+
+| pm2 name | Ticker | A trade | Trend gate |
+|---|---|---|---|
+| `xlp-brokerpaper` | XLP | $16 | off |
+| `jnj-brokerpaper` | JNJ | $16 | off |
+| `pg-brokerpaper` | PG | $16 | off |
+| `spy-brokerpaper` | SPY | $16 | off |
+| `xlu-brokerpaper` | XLU | $16 | off |
+| `wmt-brokerpaper` | WMT | $16 | off |
+
+Started 14:27:46 to 14:27:50 ET from the main folder with the runbook's
+command and two changes, the size and the gate switch the runbook names:
+
+```
+env -i HOME=... USER=... LOGNAME=... SHELL=... LANG=... PATH=... STOCK_TICKER=<T> TRADE_AMOUNT_USD=16 STOCK_TREND_GATE_DAYS=0 pm2 start broker_paper_bot.py --name <t>-brokerpaper --interpreter .venv/bin/python --stop-exit-codes 78
+```
+
+The old `spy-brokerpaper` ($100, gate on, never an order in two weeks) was
+deleted first: one ticker takes one rehearsal bot, and a plain restart cannot
+hand a process a new setting. `pm2 save` afterwards.
+
+**What it is and is not.** It rehearses orders, fills, the check against the
+broker and the ledger, at the size stage 1 would trade. An order as small as
+$16 has never been sent. It is not v5: with the gate off these are v4's
+entries, the rule that failed on paper and loses in the backtest. Whatever
+it makes or loses says nothing about the strategy, and none of it enters
+v5's figures. Everything else is as the twelve read it from `.env`: RSI mean
+reversion 35/65, stop 5%, target 8%.
+
+**Checked before.**
+
+- The paper account, by `close_position.py <T>` dry runs at 14:00 ET: `broker
+  holds 0 <T>` and `other open orders 0` for all six.
+- Four reviewers went through the plan, each on one question (do the
+  settings reach the process, can it touch the twelve, does the order path
+  hold at $16, what do the tests cover), and each finding was checked by a
+  second. No blocker. One change taken: read only what follows the newest
+  start banner in each log. The SPY log is appended to and already held four
+  starts, so an old `Reconciled` line could have passed a bot that had
+  stopped.
+- The fourteen test files that cover this path, run again by me:
+  `287 passed in 6.49s`. They use a fake broker.
+- Buying was paused (`broker_paper/PAUSE_BUYS`) before anything started, so
+  no bot could send an order before it had been looked at.
+
+**Checked after, from the newest start block in each log.** All six show:
+
+```
+  Trend gate: OFF (STOCK_TREND_GATE_DAYS=0)
+  ORDERS ARE SENT in this mode (BROKERPAPER): $16.00 a trade. ...
+  Buying is PAUSED: /home/leeunks/coinbase-trading-bot/broker_paper/PAUSE_BUYS exists. ...
+  Reconciled with the broker at https://paper-api.alpaca.markets: 0 <T> held, state file agrees, no open orders.
+```
+
+No mismatch line and no error in any. The pause was removed at 14:28:25;
+each bot then ran two more market checks by 14:29:50 with no paused line and
+no order. pm2 has six online with 0 restarts, and its saved list holds the
+ticker, 16, gate 0 and stop code 78 for each. The dashboard's order-bot feed
+lists six, running, $16, nothing held.
+
+Hourly RSI at 14:29: XLP 42.4, WMT 43.4, XLU 47.4, JNJ 48.4, PG 56.6, SPY
+62.8. A buy needs RSI to fall under 35 and come back through it, so none is
+close. Of the 13 entries the shadow ledger shows since 2026-11-17, 7 were in
+these six.
+
+**The twelve.** Same process ids and the same restart count (4) before and
+after; the gate setting is in none of their environments or saved
+definitions; `restart_bots.py --check`: `All bots match their names.` Three
+market checks each and 0 errors since 14:27:46, counted by position in the
+file. The dashboard was not restarted.
+
+**To know.**
+
+- Each rehearsal fill sends the usual trade email, with a subject like
+  `[PAPER] BUY XLP · $16.00`. Apart from the amount it reads like a v5
+  trade. While v5's gate is shut, a $16 email is the rehearsal. It cannot be
+  turned off for these six alone: the setting is in `.env`, which the twelve
+  read too.
+- `STOCK_TREND_GATE_DAYS` must stay out of `.env`. `.env` wins over the
+  command line for it. A `=0` line there would switch the gate off on the
+  twelve at their next restart and void v5; any other value would put the
+  gate back on these six without a word. After any restart of a rehearsal
+  bot, its `Trend gate:` startup line is the proof.
+- The off-switches act on the main folder, so use full paths. Pause every
+  rehearsal buy: `touch /home/leeunks/coinbase-trading-bot/broker_paper/PAUSE_BUYS`.
+  Close one by hand: `pm2 stop <t>-brokerpaper`, then
+  `close_position.py <T>` from the main folder (add `--send` to do it).
+- A dry run of `close_position.py` leaves an empty lock file and an empty
+  log file behind, so its "no file was changed" is not quite true.
+
+**Not verified.**
+
+- No order has been sent yet. A $16 order at Alpaca, a fill of about 0.02
+  SPY, and whether Alpaca takes dollar-amount orders in each of the six are
+  what this rehearsal is for.
+- A reviewer read in Alpaca's paper-trading pages that about one order in ten
+  is filled in part. The code handles that and has only met it in a fake. I
+  did not read the page myself.
+- Request load: eighteen processes now make about 18 clock and 18 bar calls
+  a minute. The limit is believed to be 200 a minute a key; that figure is
+  not from an official page.
+- The dashboard panel was read as data from `/api/order_bots`, not looked at
+  in a browser.
+
+---
+
 ## 2026-11-30 — The entry below merged and pushed
 
 **Asked:** by Lee. "Yes, merge and push", for the entry below, which ends by
