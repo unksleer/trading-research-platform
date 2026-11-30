@@ -19,6 +19,43 @@ documents (README, trading_profiles) are kept current instead.
 
 ---
 
+## 2026-11-30 — Shadow ledger follow-up merged; run live from the main folder
+
+**Asked:** by Lee. "Yes, merge" for the two commits in the two entries
+below. Nothing restarted, nothing pushed.
+
+**Merged.** The main folder was clean on `lab1-container-ci` at `cf68a5b`.
+Fast-forwarded to `f7d4813` on 2026-11-30 at 10:48 ET: 3 files, 401 lines
+added, 21 removed. Five commits ahead of `origin/lab1-container-ci`, plus
+this entry.
+
+**Checked there.** The two test files: 253 passed. The report from the
+saved 2026-11-27 snapshot: byte for byte the same as before the fixes.
+
+**Run from the main folder on fresh bars**, mid-session, fetched at
+10:48:52 ET. Gate shut on 9 of 9 sessions. Real bots 0 closed, 0 open. With
+no gate: the same 10 closed (4 won, -$16.63), and the same 3 open, now
++$11.06 (XLU -0.17%, SPY +4.49%, QQQ +6.75%). RSI 35,968 of 36,030 ticks
+within 0.1. The replay has the bots' price for 641 of 642 points. No "bot
+down" line. The run left the folder clean.
+
+**One thing the entry two below could not check.** A second run 36 seconds
+later kept its bars in a scratch file to look at. Fetched 28 seconds into
+the 10:49 minute, it had no 10:49 bar for any of the twelve tickers: each
+ticker's last bar had finished (10:48 for ten of them, 10:47 for XLU, 10:46
+for SLV). One look, not a proof, but it fits the bots' own prices: a fetch
+hands back finished minutes.
+
+**Bots.** Not touched. Same restart counts before the merge: the twelve
+simulated bots and the dashboard at 3, `spy-brokerpaper` at 2. No bot loads
+this file, so no restart is needed for it.
+
+**Not verified.** The full suite was not run again in the main folder; the
+merge was a fast-forward of the files `1121 passed, 2 skipped` was measured
+on.
+
+---
+
 ## 2026-11-28 — Shadow ledger: the two reruns the entry below was waiting on. Both clean; one test tightened
 
 **Asked:** nobody; the entry below said two reruns were still going and
